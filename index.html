@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Food Inventory</title>
+<meta name="description" content="Basic stock list — item, quantity, category, low-stock flag. Data stays in your browser via localStorage.">
+<style>
+  :root {
+    --bg: #f7f8fa; --surface: #ffffff; --border: #e2e5ea; --text: #1a1d23; --text-dim: #6b7280;
+    --accent: #2563eb; --accent-dim: #dbeafe; --danger: #dc2626; --danger-dim: #fee2e2; --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1115; --surface: #181b21; --border: #2a2e37; --text: #e5e7eb; --text-dim: #9aa1ad; --accent: #60a5fa; --accent-dim: #1e3a5f; --danger: #f87171; --danger-dim: #3f1d1d; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+  .wrap { max-width: 820px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+  h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
+  .sub { color: var(--text-dim); font-size: .92rem; margin: 0 0 1rem; }
+  .privacy-note { font-size: .78rem; color: var(--text-dim); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: .6rem .8rem; margin-bottom: 1.25rem; }
+
+  .filter-bar { display: flex; gap: .6rem; align-items: center; margin-bottom: .9rem; flex-wrap: wrap; }
+  select { padding: .45rem .6rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font-size: .88rem; }
+  .check-label { display: flex; align-items: center; gap: .35rem; font-size: .88rem; color: var(--text-dim); }
+
+  table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  th, td { text-align: left; padding: .6rem .7rem; font-size: .88rem; border-bottom: 1px solid var(--border); }
+  th { color: var(--text-dim); font-weight: 600; font-size: .78rem; text-transform: uppercase; letter-spacing: .02em; }
+  tr:last-child td { border-bottom: none; }
+  tr.low td.qty-cell { color: var(--danger); font-weight: 600; }
+  .badge { display: inline-block; background: var(--danger-dim); color: var(--danger); font-size: .7rem; font-weight: 700; padding: .1rem .45rem; border-radius: 999px; margin-left: .4rem; }
+  .row-actions button { background: none; border: none; cursor: pointer; color: var(--text-dim); font-size: .8rem; margin-right: .5rem; }
+  .row-actions button:hover { color: var(--accent); }
+  .row-actions button.del:hover { color: var(--danger); }
+
+  form.item-form { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; margin-top: 1.5rem; }
+  form.item-form h2 { font-size: 1rem; margin: 0 0 .8rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .7rem; }
+  .grid label { display: block; font-size: .78rem; color: var(--text-dim); margin-bottom: .25rem; }
+  .grid input[type=text] { width: 100%; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--text); font-size: .9rem; }
+  .checkbox-row { display: flex; align-items: center; gap: .4rem; margin-top: .3rem; }
+  .form-actions { margin-top: .9rem; display: flex; gap: .6rem; }
+  .btn { padding: .55rem 1.05rem; border-radius: var(--radius); border: none; background: var(--accent); color: #fff; font-size: .88rem; font-weight: 600; cursor: pointer; }
+  .btn.secondary { background: transparent; color: var(--text-dim); border: 1px solid var(--border); }
+  .empty { text-align: center; color: var(--text-dim); padding: 2rem 0; }
+  footer { margin-top: 2.5rem; text-align: center; font-size: .78rem; color: var(--text-dim); }
+  footer a { color: var(--text-dim); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🥫 Food Inventory</h1>
+  <p class="sub">Basic stock list — item, quantity, category, low-stock flag.</p>
+  <div class="privacy-note">🔒 Your inventory stays in <em>your</em> browser (<code>localStorage</code>) — nothing is sent anywhere.</div>
+
+  <div class="filter-bar">
+    <label style="margin:0;">Category:</label>
+    <select id="category-filter"><option>All</option></select>
+    <label class="check-label"><input type="checkbox" id="low-stock-filter"> Low stock only</label>
+  </div>
+
+  <table>
+    <thead>
+      <tr><th>Item</th><th>Quantity</th><th>Category</th><th>Low Stock</th><th></th></tr>
+    </thead>
+    <tbody id="table-body"></tbody>
+  </table>
+  <div class="empty" id="empty-msg" style="display:none">No items match.</div>
+
+  <form class="item-form" id="item-form">
+    <h2 id="form-title">Add Item</h2>
+    <div class="grid">
+      <div><label for="f-item">Item</label><input type="text" id="f-item" required></div>
+      <div><label for="f-qty">Quantity</label><input type="text" id="f-qty" placeholder="e.g. 2 boxes"></div>
+      <div><label for="f-cat">Category</label><input type="text" id="f-cat" list="cat-list" placeholder="e.g. Grains"></div>
+    </div>
+    <div class="checkbox-row"><input type="checkbox" id="f-low"><label for="f-low" style="margin:0;">Low stock</label></div>
+    <datalist id="cat-list"></datalist>
+    <div class="form-actions">
+      <button type="submit" class="btn" id="submit-btn">Add Item</button>
+      <button type="button" class="btn secondary" id="clear-form-btn">Clear</button>
+    </div>
+  </form>
+
+  <footer>
+    Public demo — data lives only in your browser. Source: <a href="https://github.com/kareembullard/food-inventory-web" target="_blank" rel="noopener">food-inventory-web</a>
+  </footer>
+</div>
+
+<script>
+const STORAGE_KEY = "food-inventory-web:items";
+
+const SEED = [
+  { item: "Rice", quantity: "5 lbs", category: "Grains", lowStock: false },
+  { item: "Black Beans", quantity: "2 cans", category: "Canned Goods", lowStock: false },
+  { item: "Olive Oil", quantity: "1 bottle", category: "Oils", lowStock: true },
+  { item: "Pasta", quantity: "3 boxes", category: "Grains", lowStock: false },
+  { item: "Canned Tomatoes", quantity: "1 can", category: "Canned Goods", lowStock: true },
+];
+
+function loadItems() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+    saveItems(SEED.map(withId));
+    return loadItems();
+  } catch {
+    return [];
+  }
+}
+
+function withId(item) {
+  return { id: Date.now() + "-" + Math.random().toString(36).slice(2, 7), ...item };
+}
+
+function saveItems(items) {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(items)); return true; }
+  catch { return false; }
+}
+
+function addItem(item) {
+  const items = loadItems();
+  items.push(withId(item));
+  saveItems(items);
+}
+
+function updateItem(id, patch) {
+  const items = loadItems().map(i => (i.id === id ? { ...i, ...patch } : i));
+  saveItems(items);
+}
+
+function deleteItem(id) {
+  saveItems(loadItems().filter(i => i.id !== id));
+}
+
+function distinctCategories(items) {
+  return [...new Set(items.map(i => i.category).filter(Boolean))].sort();
+}
+
+// --- UI wiring ---
+const tbody = document.getElementById("table-body");
+const emptyMsg = document.getElementById("empty-msg");
+const categoryFilter = document.getElementById("category-filter");
+const lowStockFilter = document.getElementById("low-stock-filter");
+const catList = document.getElementById("cat-list");
+
+const form = document.getElementById("item-form");
+const fItem = document.getElementById("f-item");
+const fQty = document.getElementById("f-qty");
+const fCat = document.getElementById("f-cat");
+const fLow = document.getElementById("f-low");
+const formTitle = document.getElementById("form-title");
+const submitBtn = document.getElementById("submit-btn");
+
+let editingId = null;
+
+function refreshFilters() {
+  const items = loadItems();
+  const cats = distinctCategories(items);
+  const currentCat = categoryFilter.value || "All";
+  categoryFilter.innerHTML = "";
+  ["All", ...cats].forEach(c => {
+    const opt = document.createElement("option");
+    opt.textContent = c;
+    categoryFilter.appendChild(opt);
+  });
+  categoryFilter.value = [...categoryFilter.options].some(o => o.value === currentCat) ? currentCat : "All";
+
+  catList.innerHTML = "";
+  cats.forEach(c => {
+    const opt = document.createElement("option");
+    opt.value = c;
+    catList.appendChild(opt);
+  });
+}
+
+function refreshTable() {
+  const items = loadItems();
+  const catFilter = categoryFilter.value || "All";
+  const lowOnly = lowStockFilter.checked;
+
+  const filtered = items.filter(i => {
+    if (catFilter !== "All" && i.category !== catFilter) return false;
+    if (lowOnly && !i.lowStock) return false;
+    return true;
+  }).sort((a, b) => (a.category || "").localeCompare(b.category || "") || a.item.localeCompare(b.item));
+
+  tbody.innerHTML = "";
+  emptyMsg.style.display = filtered.length ? "none" : "block";
+
+  filtered.forEach(i => {
+    const tr = document.createElement("tr");
+    if (i.lowStock) tr.className = "low";
+    tr.innerHTML = `
+      <td></td>
+      <td class="qty-cell"></td>
+      <td></td>
+      <td></td>
+      <td class="row-actions"><button class="edit">Edit</button><button class="del">Delete</button></td>
+    `;
+    tr.children[0].textContent = i.item;
+    tr.children[1].textContent = i.quantity || "";
+    tr.children[2].textContent = i.category || "";
+    tr.children[3].innerHTML = i.lowStock ? '<span class="badge">LOW</span>' : "";
+    tr.querySelector(".edit").addEventListener("click", () => startEdit(i));
+    tr.querySelector(".del").addEventListener("click", () => { deleteItem(i.id); refreshAll(); });
+    tbody.appendChild(tr);
+  });
+}
+
+function refreshAll() { refreshFilters(); refreshTable(); }
+
+function startEdit(item) {
+  editingId = item.id;
+  fItem.value = item.item;
+  fQty.value = item.quantity || "";
+  fCat.value = item.category || "";
+  fLow.checked = !!item.lowStock;
+  formTitle.textContent = "Edit Item";
+  submitBtn.textContent = "Update Item";
+  fItem.scrollIntoView({ behavior: "smooth", block: "center" });
+  fItem.focus();
+}
+
+function clearForm() {
+  editingId = null;
+  form.reset();
+  formTitle.textContent = "Add Item";
+  submitBtn.textContent = "Add Item";
+}
+
+form.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const payload = {
+    item: fItem.value.trim(),
+    quantity: fQty.value.trim(),
+    category: fCat.value.trim(),
+    lowStock: fLow.checked,
+  };
+  if (!payload.item) return;
+
+  if (editingId) updateItem(editingId, payload);
+  else addItem(payload);
+
+  clearForm();
+  refreshAll();
+});
+
+document.getElementById("clear-form-btn").addEventListener("click", clearForm);
+categoryFilter.addEventListener("change", refreshTable);
+lowStockFilter.addEventListener("change", refreshTable);
+
+refreshAll();
+</script>
+</body>
+</html>
