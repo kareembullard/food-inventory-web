@@ -4,32 +4,45 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Food Inventory</title>
-<meta name="description" content="Basic stock list — item, quantity, category, low-stock flag. Data stays in your browser via localStorage.">
+<meta name="description" content="Stock list with expiry tracking and a shopping-list mode. Data stays in your browser via localStorage, or import/export your own inventory.">
 <style>
   :root {
     --bg: #f7f8fa; --surface: #ffffff; --border: #e2e5ea; --text: #1a1d23; --text-dim: #6b7280;
-    --accent: #2563eb; --accent-dim: #dbeafe; --danger: #dc2626; --danger-dim: #fee2e2; --radius: 10px;
+    --accent: #2563eb; --accent-dim: #dbeafe; --danger: #dc2626; --danger-dim: #fee2e2;
+    --warn: #d97706; --warn-dim: #fef3c7; --radius: 10px;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #0f1115; --surface: #181b21; --border: #2a2e37; --text: #e5e7eb; --text-dim: #9aa1ad; --accent: #60a5fa; --accent-dim: #1e3a5f; --danger: #f87171; --danger-dim: #3f1d1d; }
+    :root { --bg: #0f1115; --surface: #181b21; --border: #2a2e37; --text: #e5e7eb; --text-dim: #9aa1ad; --accent: #60a5fa; --accent-dim: #1e3a5f; --danger: #f87171; --danger-dim: #3f1d1d; --warn: #fbbf24; --warn-dim: #3a2c0d; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
-  .wrap { max-width: 820px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
   h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
   .sub { color: var(--text-dim); font-size: .92rem; margin: 0 0 1rem; }
   .privacy-note { font-size: .78rem; color: var(--text-dim); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: .6rem .8rem; margin-bottom: 1.25rem; }
 
+  .tabs { display: flex; gap: .4rem; margin-bottom: 1rem; }
+  .tab { padding: .4rem .9rem; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text-dim); font-size: .85rem; cursor: pointer; }
+  .tab.active { background: var(--accent-dim); color: var(--accent); border-color: transparent; font-weight: 600; }
+  .tab .n { opacity: .7; margin-left: .3rem; }
+
   .filter-bar { display: flex; gap: .6rem; align-items: center; margin-bottom: .9rem; flex-wrap: wrap; }
   select { padding: .45rem .6rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font-size: .88rem; }
   .check-label { display: flex; align-items: center; gap: .35rem; font-size: .88rem; color: var(--text-dim); }
+  .io-actions { display: flex; gap: .5rem; margin-left: auto; }
+  .io-actions button { font-size: .8rem; }
 
   table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
   th, td { text-align: left; padding: .6rem .7rem; font-size: .88rem; border-bottom: 1px solid var(--border); }
   th { color: var(--text-dim); font-weight: 600; font-size: .78rem; text-transform: uppercase; letter-spacing: .02em; }
   tr:last-child td { border-bottom: none; }
   tr.low td.qty-cell { color: var(--danger); font-weight: 600; }
-  .badge { display: inline-block; background: var(--danger-dim); color: var(--danger); font-size: .7rem; font-weight: 700; padding: .1rem .45rem; border-radius: 999px; margin-left: .4rem; }
+  tr.expired td.expiry-cell { color: var(--danger); font-weight: 600; }
+  tr.expiring-soon td.expiry-cell { color: var(--warn); font-weight: 600; }
+  .badge { display: inline-block; font-size: .7rem; font-weight: 700; padding: .1rem .45rem; border-radius: 999px; margin-left: .4rem; }
+  .badge.low { background: var(--danger-dim); color: var(--danger); }
+  .badge.expiring { background: var(--warn-dim); color: var(--warn); }
+  .badge.expired { background: var(--danger-dim); color: var(--danger); }
   .row-actions button { background: none; border: none; cursor: pointer; color: var(--text-dim); font-size: .8rem; margin-right: .5rem; }
   .row-actions button:hover { color: var(--accent); }
   .row-actions button.del:hover { color: var(--danger); }
@@ -38,12 +51,19 @@
   form.item-form h2 { font-size: 1rem; margin: 0 0 .8rem; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .7rem; }
   .grid label { display: block; font-size: .78rem; color: var(--text-dim); margin-bottom: .25rem; }
-  .grid input[type=text] { width: 100%; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--text); font-size: .9rem; }
+  .grid input[type=text], .grid input[type=date] { width: 100%; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--text); font-size: .9rem; }
   .checkbox-row { display: flex; align-items: center; gap: .4rem; margin-top: .3rem; }
   .form-actions { margin-top: .9rem; display: flex; gap: .6rem; }
   .btn { padding: .55rem 1.05rem; border-radius: var(--radius); border: none; background: var(--accent); color: #fff; font-size: .88rem; font-weight: 600; cursor: pointer; }
   .btn.secondary { background: transparent; color: var(--text-dim); border: 1px solid var(--border); }
   .empty { text-align: center; color: var(--text-dim); padding: 2rem 0; }
+
+  ul.shopping-list { list-style: none; margin: 0; padding: 0; }
+  li.shop-item { display: flex; align-items: center; gap: .7rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: .6rem .85rem; margin-bottom: .5rem; }
+  li.shop-item.bought .shop-name { text-decoration: line-through; color: var(--text-dim); }
+  li.shop-item .shop-name { flex: 1; font-size: .92rem; }
+  li.shop-item .shop-meta { font-size: .78rem; color: var(--text-dim); }
+
   footer { margin-top: 2.5rem; text-align: center; font-size: .78rem; color: var(--text-dim); }
   footer a { color: var(--text-dim); }
 </style>
@@ -51,40 +71,57 @@
 <body>
 <div class="wrap">
   <h1>🥫 Food Inventory</h1>
-  <p class="sub">Basic stock list — item, quantity, category, low-stock flag.</p>
-  <div class="privacy-note">🔒 Your inventory stays in <em>your</em> browser (<code>localStorage</code>) — nothing is sent anywhere.</div>
+  <p class="sub">Stock list with expiry tracking and a shopping-list mode.</p>
+  <div class="privacy-note">🔒 Your inventory stays in <em>your</em> browser (<code>localStorage</code>) — nothing is sent anywhere. Use Export/Import below to move your real inventory between devices without publishing it anywhere.</div>
 
-  <div class="filter-bar">
-    <label style="margin:0;">Category:</label>
-    <select id="category-filter"><option>All</option></select>
-    <label class="check-label"><input type="checkbox" id="low-stock-filter"> Low stock only</label>
+  <div class="tabs" id="tabs"></div>
+
+  <div id="view-inventory">
+    <div class="filter-bar">
+      <label style="margin:0;">Category:</label>
+      <select id="category-filter"><option>All</option></select>
+      <label class="check-label"><input type="checkbox" id="low-stock-filter"> Low stock only</label>
+      <label class="check-label"><input type="checkbox" id="expiring-filter"> Expiring soon only</label>
+      <div class="io-actions">
+        <button class="btn secondary" id="export-btn" type="button">Export JSON</button>
+        <button class="btn secondary" id="import-btn" type="button">Import JSON</button>
+        <input type="file" id="import-file" accept="application/json" style="display:none">
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr><th>Item</th><th>Quantity</th><th>Category</th><th>Expires</th><th>Flags</th><th></th></tr>
+      </thead>
+      <tbody id="table-body"></tbody>
+    </table>
+    <div class="empty" id="empty-msg" style="display:none">No items match.</div>
+
+    <form class="item-form" id="item-form">
+      <h2 id="form-title">Add Item</h2>
+      <div class="grid">
+        <div><label for="f-item">Item</label><input type="text" id="f-item" required></div>
+        <div><label for="f-qty">Quantity</label><input type="text" id="f-qty" placeholder="e.g. 2 boxes"></div>
+        <div><label for="f-cat">Category</label><input type="text" id="f-cat" list="cat-list" placeholder="e.g. Grains"></div>
+        <div><label for="f-expiry">Expiry Date</label><input type="date" id="f-expiry"></div>
+      </div>
+      <div class="checkbox-row"><input type="checkbox" id="f-low"><label for="f-low" style="margin:0;">Low stock</label></div>
+      <datalist id="cat-list"></datalist>
+      <div class="form-actions">
+        <button type="submit" class="btn" id="submit-btn">Add Item</button>
+        <button type="button" class="btn secondary" id="clear-form-btn">Clear</button>
+      </div>
+    </form>
   </div>
 
-  <table>
-    <thead>
-      <tr><th>Item</th><th>Quantity</th><th>Category</th><th>Low Stock</th><th></th></tr>
-    </thead>
-    <tbody id="table-body"></tbody>
-  </table>
-  <div class="empty" id="empty-msg" style="display:none">No items match.</div>
-
-  <form class="item-form" id="item-form">
-    <h2 id="form-title">Add Item</h2>
-    <div class="grid">
-      <div><label for="f-item">Item</label><input type="text" id="f-item" required></div>
-      <div><label for="f-qty">Quantity</label><input type="text" id="f-qty" placeholder="e.g. 2 boxes"></div>
-      <div><label for="f-cat">Category</label><input type="text" id="f-cat" list="cat-list" placeholder="e.g. Grains"></div>
-    </div>
-    <div class="checkbox-row"><input type="checkbox" id="f-low"><label for="f-low" style="margin:0;">Low stock</label></div>
-    <datalist id="cat-list"></datalist>
-    <div class="form-actions">
-      <button type="submit" class="btn" id="submit-btn">Add Item</button>
-      <button type="button" class="btn secondary" id="clear-form-btn">Clear</button>
-    </div>
-  </form>
+  <div id="view-shopping" style="display:none">
+    <p class="sub">Items flagged low-stock — check them off as you buy them.</p>
+    <ul class="shopping-list" id="shopping-list"></ul>
+    <div class="empty" id="shopping-empty" style="display:none">Nothing on your shopping list — no items are flagged low-stock.</div>
+  </div>
 
   <footer>
-    Public demo — data lives only in your browser. Source: <a href="https://github.com/kareembullard/food-inventory-web" target="_blank" rel="noopener">food-inventory-web</a>
+    Data lives only in your browser. Source: <a href="https://github.com/kareembullard/food-inventory-web" target="_blank" rel="noopener">food-inventory-web</a>
   </footer>
 </div>
 
@@ -92,11 +129,11 @@
 const STORAGE_KEY = "food-inventory-web:items";
 
 const SEED = [
-  { item: "Rice", quantity: "5 lbs", category: "Grains", lowStock: false },
-  { item: "Black Beans", quantity: "2 cans", category: "Canned Goods", lowStock: false },
-  { item: "Olive Oil", quantity: "1 bottle", category: "Oils", lowStock: true },
-  { item: "Pasta", quantity: "3 boxes", category: "Grains", lowStock: false },
-  { item: "Canned Tomatoes", quantity: "1 can", category: "Canned Goods", lowStock: true },
+  { item: "Rice", quantity: "5 lbs", category: "Grains", lowStock: false, expiry: "" },
+  { item: "Black Beans", quantity: "2 cans", category: "Canned Goods", lowStock: false, expiry: "" },
+  { item: "Olive Oil", quantity: "1 bottle", category: "Oils", lowStock: true, expiry: "" },
+  { item: "Pasta", quantity: "3 boxes", category: "Grains", lowStock: false, expiry: "" },
+  { item: "Canned Tomatoes", quantity: "1 can", category: "Canned Goods", lowStock: true, expiry: "" },
 ];
 
 function loadItems() {
@@ -138,17 +175,52 @@ function distinctCategories(items) {
   return [...new Set(items.map(i => i.category).filter(Boolean))].sort();
 }
 
-// --- UI wiring ---
+const EXPIRING_SOON_DAYS = 3;
+function expiryStatus(expiry) {
+  if (!expiry) return "none";
+  const days = Math.ceil((new Date(expiry + "T00:00:00") - new Date(new Date().toDateString())) / 86400000);
+  if (days < 0) return "expired";
+  if (days <= EXPIRING_SOON_DAYS) return "expiring-soon";
+  return "ok";
+}
+
+// --- Tabs ---
+const TABS = [
+  { id: "inventory", label: "Inventory" },
+  { id: "shopping", label: "Shopping List" },
+];
+let activeTab = "inventory";
+function renderTabs() {
+  const tabsEl = document.getElementById("tabs");
+  tabsEl.innerHTML = "";
+  const lowCount = loadItems().filter(i => i.lowStock).length;
+  TABS.forEach(t => {
+    const tab = document.createElement("div");
+    tab.className = "tab" + (t.id === activeTab ? " active" : "");
+    tab.innerHTML = t.id === "shopping" ? `${t.label}<span class="n">${lowCount}</span>` : t.label;
+    tab.addEventListener("click", () => { activeTab = t.id; renderTabs(); switchView(); });
+    tabsEl.appendChild(tab);
+  });
+}
+function switchView() {
+  document.getElementById("view-inventory").style.display = activeTab === "inventory" ? "block" : "none";
+  document.getElementById("view-shopping").style.display = activeTab === "shopping" ? "block" : "none";
+  if (activeTab === "shopping") renderShoppingList();
+}
+
+// --- Inventory table ---
 const tbody = document.getElementById("table-body");
 const emptyMsg = document.getElementById("empty-msg");
 const categoryFilter = document.getElementById("category-filter");
 const lowStockFilter = document.getElementById("low-stock-filter");
+const expiringFilter = document.getElementById("expiring-filter");
 const catList = document.getElementById("cat-list");
 
 const form = document.getElementById("item-form");
 const fItem = document.getElementById("f-item");
 const fQty = document.getElementById("f-qty");
 const fCat = document.getElementById("f-cat");
+const fExpiry = document.getElementById("f-expiry");
 const fLow = document.getElementById("f-low");
 const formTitle = document.getElementById("form-title");
 const submitBtn = document.getElementById("submit-btn");
@@ -179,10 +251,15 @@ function refreshTable() {
   const items = loadItems();
   const catFilter = categoryFilter.value || "All";
   const lowOnly = lowStockFilter.checked;
+  const expiringOnly = expiringFilter.checked;
 
   const filtered = items.filter(i => {
     if (catFilter !== "All" && i.category !== catFilter) return false;
     if (lowOnly && !i.lowStock) return false;
+    if (expiringOnly) {
+      const st = expiryStatus(i.expiry);
+      if (st !== "expiring-soon" && st !== "expired") return false;
+    }
     return true;
   }).sort((a, b) => (a.category || "").localeCompare(b.category || "") || a.item.localeCompare(b.item));
 
@@ -190,32 +267,39 @@ function refreshTable() {
   emptyMsg.style.display = filtered.length ? "none" : "block";
 
   filtered.forEach(i => {
+    const st = expiryStatus(i.expiry);
     const tr = document.createElement("tr");
-    if (i.lowStock) tr.className = "low";
+    tr.className = [i.lowStock ? "low" : "", st === "expired" ? "expired" : "", st === "expiring-soon" ? "expiring-soon" : ""].filter(Boolean).join(" ");
     tr.innerHTML = `
       <td></td>
       <td class="qty-cell"></td>
       <td></td>
+      <td class="expiry-cell"></td>
       <td></td>
       <td class="row-actions"><button class="edit">Edit</button><button class="del">Delete</button></td>
     `;
     tr.children[0].textContent = i.item;
     tr.children[1].textContent = i.quantity || "";
     tr.children[2].textContent = i.category || "";
-    tr.children[3].innerHTML = i.lowStock ? '<span class="badge">LOW</span>' : "";
+    tr.children[3].textContent = i.expiry || "—";
+    const flagsTd = tr.children[4];
+    if (i.lowStock) flagsTd.insertAdjacentHTML("beforeend", '<span class="badge low">LOW</span>');
+    if (st === "expiring-soon") flagsTd.insertAdjacentHTML("beforeend", '<span class="badge expiring">EXPIRING SOON</span>');
+    if (st === "expired") flagsTd.insertAdjacentHTML("beforeend", '<span class="badge expired">EXPIRED</span>');
     tr.querySelector(".edit").addEventListener("click", () => startEdit(i));
     tr.querySelector(".del").addEventListener("click", () => { deleteItem(i.id); refreshAll(); });
     tbody.appendChild(tr);
   });
 }
 
-function refreshAll() { refreshFilters(); refreshTable(); }
+function refreshAll() { refreshFilters(); refreshTable(); renderTabs(); }
 
 function startEdit(item) {
   editingId = item.id;
   fItem.value = item.item;
   fQty.value = item.quantity || "";
   fCat.value = item.category || "";
+  fExpiry.value = item.expiry || "";
   fLow.checked = !!item.lowStock;
   formTitle.textContent = "Edit Item";
   submitBtn.textContent = "Update Item";
@@ -236,6 +320,7 @@ form.addEventListener("submit", (e) => {
     item: fItem.value.trim(),
     quantity: fQty.value.trim(),
     category: fCat.value.trim(),
+    expiry: fExpiry.value || "",
     lowStock: fLow.checked,
   };
   if (!payload.item) return;
@@ -250,7 +335,75 @@ form.addEventListener("submit", (e) => {
 document.getElementById("clear-form-btn").addEventListener("click", clearForm);
 categoryFilter.addEventListener("change", refreshTable);
 lowStockFilter.addEventListener("change", refreshTable);
+expiringFilter.addEventListener("change", refreshTable);
 
+// --- Shopping list ---
+function renderShoppingList() {
+  const listEl = document.getElementById("shopping-list");
+  const emptyEl = document.getElementById("shopping-empty");
+  const items = loadItems().filter(i => i.lowStock).sort((a, b) => a.item.localeCompare(b.item));
+  listEl.innerHTML = "";
+  emptyEl.style.display = items.length ? "none" : "block";
+  items.forEach(i => {
+    const li = document.createElement("li");
+    li.className = "shop-item";
+    li.innerHTML = `
+      <input type="checkbox" class="bought-check">
+      <span class="shop-name"></span>
+      <span class="shop-meta"></span>
+    `;
+    li.querySelector(".shop-name").textContent = i.item;
+    li.querySelector(".shop-meta").textContent = i.category || "";
+    li.querySelector(".bought-check").addEventListener("change", (e) => {
+      li.classList.toggle("bought", e.target.checked);
+      if (e.target.checked) {
+        setTimeout(() => { updateItem(i.id, { lowStock: false }); renderShoppingList(); renderTabs(); }, 350);
+      }
+    });
+    listEl.appendChild(li);
+  });
+}
+
+// --- Export / Import ---
+document.getElementById("export-btn").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify(loadItems(), null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "food-inventory.json";
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
+const importInput = document.getElementById("import-file");
+document.getElementById("import-btn").addEventListener("click", () => importInput.click());
+importInput.addEventListener("change", () => {
+  const file = importInput.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(reader.result);
+      if (!Array.isArray(data)) throw new Error("Expected a JSON array");
+      const normalized = data.map(d => withId({
+        item: String(d.item || "").trim(),
+        quantity: String(d.quantity || ""),
+        category: String(d.category || ""),
+        expiry: String(d.expiry || ""),
+        lowStock: !!d.lowStock,
+      })).filter(d => d.item);
+      saveItems(normalized);
+      refreshAll();
+    } catch (err) {
+      alert("Could not import that file — expected a JSON array of items (see Export for the format).");
+    }
+    importInput.value = "";
+  };
+  reader.readAsText(file);
+});
+
+renderTabs();
+switchView();
 refreshAll();
 </script>
 </body>
