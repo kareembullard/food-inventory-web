@@ -37,6 +37,8 @@
   th, td { text-align: left; padding: .6rem .7rem; font-size: .88rem; border-bottom: 1px solid var(--border); }
   th { color: var(--text-dim); font-weight: 600; font-size: .78rem; text-transform: uppercase; letter-spacing: .02em; }
   tr:last-child td { border-bottom: none; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: var(--accent-dim); }
   tr.low td.qty-cell { color: var(--danger); font-weight: 600; }
   tr.expired td.expiry-cell { color: var(--danger); font-weight: 600; }
   tr.expiring-soon td.expiry-cell { color: var(--warn); font-weight: 600; }
@@ -383,7 +385,7 @@ function refreshTable() {
       <td></td>
       <td class="expiry-cell"></td>
       <td></td>
-      <td class="row-actions"><button class="edit">Edit</button><button class="del">Delete</button></td>
+      <td class="row-actions"><button class="del">Delete</button></td>
     `;
     tr.children[0].textContent = i.item;
     tr.children[1].textContent = i.quantity || "";
@@ -393,8 +395,8 @@ function refreshTable() {
     if (i.lowStock) flagsTd.insertAdjacentHTML("beforeend", '<span class="badge low">LOW</span>');
     if (st === "expiring-soon") flagsTd.insertAdjacentHTML("beforeend", '<span class="badge expiring">EXPIRING SOON</span>');
     if (st === "expired") flagsTd.insertAdjacentHTML("beforeend", '<span class="badge expired">EXPIRED</span>');
-    tr.querySelector(".edit").addEventListener("click", () => startEdit(i));
-    tr.querySelector(".del").addEventListener("click", () => { deleteItem(i.id); refreshAll(); });
+    tr.addEventListener("click", () => startEdit(i));
+    tr.querySelector(".del").addEventListener("click", (e) => { e.stopPropagation(); deleteItem(i.id); refreshAll(); });
     tbody.appendChild(tr);
   });
 }
