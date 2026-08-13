@@ -224,9 +224,18 @@
   </div>
 
   <div id="view-shopping" style="display:none">
-    <p class="sub">Items flagged low-stock — check them off as you buy them.</p>
+    <p class="sub">Items flagged low-stock — check them off as you buy them. Enter a quantity before checking to restock instead of just clearing the flag.</p>
     <ul class="shopping-list" id="shopping-list"></ul>
     <div class="empty" id="shopping-empty" style="display:none">Nothing on your shopping list — no items are flagged low-stock.</div>
+
+    <h2 style="font-size:1rem;margin:1.5rem 0 .5rem;">Other items to buy</h2>
+    <p class="sub" style="margin-top:0;">Not tracked in inventory — one-off things you just need to remember.</p>
+    <form class="add-extra-form" id="add-extra-form" style="display:flex;gap:.6rem;margin-bottom:.8rem;">
+      <input type="text" id="extra-name-input" placeholder="e.g. Paper towels" style="flex:1;padding:.55rem .75rem;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text);font-size:.9rem;">
+      <button type="submit" class="btn">Add</button>
+    </form>
+    <ul class="shopping-list" id="shopping-extras-list"></ul>
+    <div class="empty" id="shopping-extras-empty" style="display:none">No extra items yet.</div>
   </div>
 
   <footer>
@@ -314,7 +323,7 @@ function renderTabs() {
 function switchView() {
   document.getElementById("view-inventory").style.display = activeTab === "inventory" ? "block" : "none";
   document.getElementById("view-shopping").style.display = activeTab === "shopping" ? "block" : "none";
-  if (activeTab === "shopping") renderShoppingList();
+  if (activeTab === "shopping") { renderShoppingList(); renderShoppingExtras(); }
 }
 
 // --- Inventory table ---
@@ -460,18 +469,76 @@ function renderShoppingList() {
       <input type="checkbox" class="bought-check">
       <span class="shop-name"></span>
       <span class="shop-meta"></span>
+      <input type="text" class="restock-qty" placeholder="new qty (optional)" style="width:130px;padding:.35rem .5rem;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:.82rem;">
     `;
     li.querySelector(".shop-name").textContent = i.item;
     li.querySelector(".shop-meta").textContent = i.category || "";
+    const qtyInput = li.querySelector(".restock-qty");
     li.querySelector(".bought-check").addEventListener("change", (e) => {
       li.classList.toggle("bought", e.target.checked);
       if (e.target.checked) {
-        setTimeout(() => { updateItem(i.id, { lowStock: false }); renderShoppingList(); renderTabs(); }, 350);
+        const newQty = qtyInput.value.trim();
+        const patch = { lowStock: false };
+        if (newQty) patch.quantity = newQty;
+        setTimeout(() => { updateItem(i.id, patch); renderShoppingList(); renderTabs(); }, 350);
       }
     });
     listEl.appendChild(li);
   });
 }
+
+// --- Ad-hoc shopping list (items not tracked in inventory at all) ---
+const EXTRAS_KEY = "food-inventory-web:shopping-extras";
+function loadExtras() {
+  try { return JSON.parse(localStorage.getItem(EXTRAS_KEY) || "[]"); } catch { return []; }
+}
+function saveExtras(extras) { localStorage.setItem(EXTRAS_KEY, JSON.stringify(extras)); }
+function addExtra(name) {
+  const extras = loadExtras();
+  extras.push({ id: Date.now() + "-" + Math.random().toString(36).slice(2, 7), name, bought: false });
+  saveExtras(extras);
+}
+function updateExtra(id, patch) {
+  saveExtras(loadExtras().map(x => (x.id === id ? { ...x, ...patch } : x)));
+}
+function deleteExtra(id) {
+  saveExtras(loadExtras().filter(x => x.id !== id));
+}
+
+function renderShoppingExtras() {
+  const listEl = document.getElementById("shopping-extras-list");
+  const emptyEl = document.getElementById("shopping-extras-empty");
+  const extras = loadExtras();
+  listEl.innerHTML = "";
+  emptyEl.style.display = extras.length ? "none" : "block";
+  extras.forEach(x => {
+    const li = document.createElement("li");
+    li.className = "shop-item" + (x.bought ? " bought" : "");
+    li.innerHTML = `
+      <input type="checkbox" class="bought-check">
+      <span class="shop-name"></span>
+      <button type="button" class="btn secondary del-extra" style="padding:.25rem .6rem;font-size:.78rem;">Remove</button>
+    `;
+    li.querySelector(".shop-name").textContent = x.name;
+    li.querySelector(".bought-check").checked = !!x.bought;
+    li.querySelector(".bought-check").addEventListener("change", (e) => {
+      updateExtra(x.id, { bought: e.target.checked });
+      renderShoppingExtras();
+    });
+    li.querySelector(".del-extra").addEventListener("click", () => { deleteExtra(x.id); renderShoppingExtras(); });
+    listEl.appendChild(li);
+  });
+}
+
+document.getElementById("add-extra-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const input = document.getElementById("extra-name-input");
+  const name = input.value.trim();
+  if (!name) return;
+  addExtra(name);
+  input.value = "";
+  renderShoppingExtras();
+});
 
 // --- Export / Import ---
 document.getElementById("export-btn").addEventListener("click", () => {
